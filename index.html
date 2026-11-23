@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>板块与传送带</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: tab switch (board-block / conveyor); scene canvas on top, v–t graph + readouts beside each other, controls, theory. */
+:root{
+  --bg:#F1F0EE; --surface:#FFFFFF; --surface-2:#F6F5F3; --ink:#1E1B18; --muted:#6B645C; --line:#DDD8D1;
+  --accent:#9A3412; --accent-ink:#FFFFFF; --accent-soft:#F6E5DC;
+  --blk:#1971C2; --brd:#B08150; --brd-edge:#8A6238; --belt:#495057; --roller:#868E96; --f1:#E03131; --f2:#F08C00; --F:#2F9E44; --area:rgba(224,49,49,.14);
+  --grid:rgba(30,27,24,.09); --tick:rgba(30,27,24,.4); --ground:#E9E5DF; --pill:rgba(255,255,255,.92); --scene:#FAF9F7;
+  --f-ui:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --f-num:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Roboto Mono",Menlo,monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#12100E; --surface:#1A1714; --surface-2:#211D19; --ink:#ECE7E1; --muted:#A39A90; --line:#332D27;
+  --accent:#FFA07A; --accent-ink:#12100E; --accent-soft:#3A2419;
+  --blk:#4DABF7; --brd:#A47A4E; --brd-edge:#C99A69; --belt:#868E96; --roller:#ADB5BD; --f1:#FF6B6B; --f2:#FFA94D; --F:#69DB7C; --area:rgba(255,107,107,.18);
+  --grid:rgba(236,231,225,.08); --tick:rgba(236,231,225,.4); --ground:#25211D; --pill:rgba(26,23,20,.92); --scene:#16130F;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#12100E; --surface:#1A1714; --surface-2:#211D19; --ink:#ECE7E1; --muted:#A39A90; --line:#332D27;
+  --accent:#FFA07A; --accent-ink:#12100E; --accent-soft:#3A2419;
+  --blk:#4DABF7; --brd:#A47A4E; --brd-edge:#C99A69; --belt:#868E96; --roller:#ADB5BD; --f1:#FF6B6B; --f2:#FFA94D; --F:#69DB7C; --area:rgba(255,107,107,.18);
+  --grid:rgba(236,231,225,.08); --tick:rgba(236,231,225,.4); --ground:#25211D; --pill:rgba(26,23,20,.92); --scene:#16130F;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{background:var(--bg);color:var(--ink)}
+body{font-family:var(--f-ui);font-size:15px;line-height:1.55}
+.wrap{max-width:1320px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+.eyebrow{font-size:12px;letter-spacing:.14em;color:var(--muted);margin:0 0 4px}
+h1{font-size:clamp(24px,3.2vw,34px);line-height:1.15;margin:0;font-weight:750;text-wrap:balance}
+.lede{margin:6px 0 0;color:var(--muted);max-width:66ch}
+.tabs{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.tabs button{font:inherit;font-size:15px;font-weight:600;border:0;background:transparent;color:var(--ink);padding:9px 18px;cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink)}
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+.preset{font:inherit;font-size:13.5px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+.preset:hover{border-color:var(--accent)}
+.preset[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;min-width:0;display:flex;flex-direction:column}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:10px 14px 8px;flex-wrap:wrap}
+.panel-head b{font-size:14px;font-weight:650}
+.panel-head span{font-size:12px;color:var(--muted)}
+.cv{position:relative;width:100%}
+.cv canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#sceneBox{aspect-ratio:3.3/1;min-height:220px;background:var(--scene)}
+.pair{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}
+#graphBox{aspect-ratio:1.7/1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;padding:6px 14px 10px;font-size:12.5px;color:var(--muted)}
+.legend i{display:inline-block;width:16px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:5px}
+.legend i.d{border-top-style:dashed}
+.legend i.box{width:14px;height:10px;border:0;background:var(--area)}
+.readout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start}
+.cell{padding:10px 14px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);min-width:0}
+.cell:nth-child(2n){border-right:0}
+.cell .k{font-size:12px;color:var(--muted)}
+.cell .v{font-family:var(--f-num);font-size:clamp(15px,1.5vw,19px);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cell .s{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stage-state{padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.stage-state p{margin:0;font-size:14px}
+.phase{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:650}
+.controls{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px 16px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.card h2{font-size:13px;margin:0;color:var(--muted);font-weight:600;letter-spacing:.06em}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 18px}
+.field{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;min-width:0}
+.field label{font-size:13.5px}
+.field output{font-family:var(--f-num);font-size:13px;font-weight:600}
+.field input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--accent);margin:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex-wrap:wrap}
+.seg button{font:inherit;font-size:13px;border:0;background:var(--surface-2);color:var(--ink);padding:6px 11px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.segrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btn{font:inherit;font-size:14px;border-radius:8px;padding:8px 13px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);min-width:84px}
+.note{font-size:12px;color:var(--muted)}
+details.theory{background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+details.theory>summary{cursor:pointer;padding:14px 16px;font-weight:650;list-style:none;display:flex;gap:10px;align-items:center}
+details.theory>summary::-webkit-details-marker{display:none}
+details.theory>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+details.theory[open]>summary::before{transform:rotate(45deg)}
+details.theory>summary span{font-weight:400;color:var(--muted);font-size:13px}
+.tb{padding:0 16px 20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 32px}
+.tb section{min-width:0}
+.tb h3{font-size:15px;margin:0 0 6px}
+.tb p{margin:0 0 8px;max-width:64ch}
+.tb ol{margin:0 0 8px;padding-left:20px}
+.eq{font-family:"Times New Roman",Times,serif;font-size:17px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:6px 0 10px;overflow-x:auto;white-space:nowrap}
+.eq i{font-style:italic}
+@media (max-width:900px){.pair,.controls,.tb{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){#sceneBox{aspect-ratio:1.7/1} .grid2{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div>
+      <p class="eyebrow">牛顿运动定律 · 交互演示</p>
+      <h1>木板滑块与传送带</h1>
+      <p class="lede">两类题的核心都是同一件事:摩擦力方向看相对运动,共速是临界点,共速后要重新判断还能不能一起走。v–t 图上两条线之间的面积,就是相对位移。</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="模型">
+      <button role="tab" id="tabB" aria-selected="true">木板滑块</button>
+      <button role="tab" id="tabC" aria-selected="false">传送带</button>
+    </div>
+  </header>
+
+  <div class="presets" id="preB" role="group" aria-label="木板滑块预设">
+    <button class="preset" data-p="b1">滑块冲上木板 · 地面光滑</button>
+    <button class="preset" data-p="b2">地面粗糙</button>
+    <button class="preset" data-p="b3">拉木板 F 较小 · 一起走</button>
+    <button class="preset" data-p="b4">拉木板 F 较大 · 相对滑动</button>
+    <button class="preset" data-p="b5">木板太短 · 滑离</button>
+  </div>
+  <div class="presets" id="preC" role="group" aria-label="传送带预设" hidden>
+    <button class="preset" data-p="c1">水平 · 轻放</button>
+    <button class="preset" data-p="c2">水平 · 逆向冲上</button>
+    <button class="preset" data-p="c3">倾斜向上传送</button>
+    <button class="preset" data-p="c4">倾斜向下 · μ &lt; tanθ</button>
+    <button class="preset" data-p="c5">倾斜向下 · μ &gt; tanθ</button>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head"><b id="sceneTitle">运动画面</b><span id="sceneSub"></span></div>
+    <div class="cv" id="sceneBox"><canvas id="cvS" aria-label="运动画面"></canvas></div>
+  </section>
+
+  <section class="pair">
+    <div class="panel">
+      <div class="panel-head"><b>v–t 图</b><span>阴影面积 = 相对位移</span></div>
+      <div class="cv" id="graphBox"><canvas id="cvG" aria-label="速度时间图"></canvas></div>
+      <div class="legend" id="gLegend"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><b>当前阶段</b><span id="phT"></span></div>
+      <div class="stage-state" id="stage"></div>
+      <div class="readout" id="readout"></div>
+    </div>
+  </section>
+
+  <section class="controls">
+    <div class="card" id="ctlB">
+      <h2>木板滑块参数</h2>
+      <div class="grid2">
+        <div class="field"><label for="bM">木板质量 M</label><output id="o_bM"></output><input id="bM" type="range" min="0.5" max="5" step="0.1"></div>
+        <div class="field"><label for="bm">滑块质量 m</label><output id="o_bm"></output><input id="bm" type="range" min="0.5" max="3" step="0.1"></div>
+        <div class="field"><label for="bu1">滑块与木板 μ₁</label><output id="o_bu1"></output><input id="bu1" type="range" min="0.05" max="0.8" step="0.05"></div>
+        <div class="field"><label for="bu2">木板与地面 μ₂</label><output id="o_bu2"></output><input id="bu2" type="range" min="0" max="0.4" step="0.01"></div>
+        <div class="field"><label for="bv0">滑块初速度 v₀</label><output id="o_bv0"></output><input id="bv0" type="range" min="0" max="8" step="0.1"></div>
+        <div class="field"><label for="bL">木板长度 L</label><output id="o_bL"></output><input id="bL" type="range" min="1" max="10" step="0.5"></div>
+        <div class="field"><label for="bF">水平拉力 F</label><output id="o_bF"></output><input id="bF" type="range" min="0" max="30" step="0.5"></div>
+        <div class="segrow">拉力作用在 <div class="seg" role="group" aria-label="拉力作用对象"><button id="fOnB" aria-pressed="true">木板</button><button id="fOnb" aria-pressed="false">滑块</button></div></div>
+      </div>
+      <span class="note">g 取 10 m/s²,最大静摩擦力等于滑动摩擦力。滑块从木板左端开始,向右为正。</span>
+    </div>
+    <div class="card" id="ctlC" hidden>
+      <h2>传送带参数</h2>
+      <div class="grid2">
+        <div class="field"><label for="cth">倾角 θ</label><output id="o_cth"></output><input id="cth" type="range" min="0" max="37" step="1"></div>
+        <div class="field"><label for="cvb">传送带速度</label><output id="o_cvb"></output><input id="cvb" type="range" min="-6" max="6" step="0.5"></div>
+        <div class="field"><label for="cu">动摩擦因数 μ</label><output id="o_cu"></output><input id="cu" type="range" min="0.1" max="1" step="0.05"></div>
+        <div class="field"><label for="cL">传送带长度 L</label><output id="o_cL"></output><input id="cL" type="range" min="2" max="16" step="0.5"></div>
+        <div class="field"><label for="cv0">物块初速度 v₀</label><output id="o_cv0"></output><input id="cv0" type="range" min="-6" max="6" step="0.5"></div>
+        <div class="segrow">物块放在 <div class="seg" role="group" aria-label="放上位置"><button id="atL" aria-pressed="true">左端 / 底端</button><button id="atR" aria-pressed="false">右端 / 顶端</button></div></div>
+      </div>
+      <span class="note">沿传送带向右(倾斜时沿斜面向上)为正。物块质量取 1 kg,g 取 10 m/s²。</span>
+    </div>
+    <div class="card">
+      <h2>播放</h2>
+      <div class="field"><label for="ts">慢放倍率</label><output id="o_ts"></output><input id="ts" type="range" min="0.1" max="1" step="0.05"></div>
+      <div class="btns">
+        <button class="btn primary" id="bPlay">暂停</button>
+        <button class="btn" id="bReset">重新开始</button>
+      </div>
+      <span class="note">改动任一参数会从头开始。按空格键播放/暂停。</span>
+    </div>
+  </section>
+
+  <details class="theory">
+    <summary>原理说明 <span>摩擦力方向 · 共速临界 · 整体法与隔离法 · 相对位移与热量 · 传送带的几种情形</span></summary>
+    <div class="tb">
+      <section>
+        <h3>1. 摩擦力的方向看“相对运动”</h3>
+        <p>滑动摩擦力总是阻碍两物体之间的相对运动。滑块比木板快,滑块受到的摩擦力向后、木板受到的向前;传送带比物块快,物块受到的摩擦力就沿传送带运动方向。判断时先算相对速度,再定方向,不要看物体对地往哪走。</p>
+      </section>
+      <section>
+        <h3>2. 共速是临界点,要重新判断</h3>
+        <p>两者速度相等的瞬间,相对运动消失,滑动摩擦力随之消失,接下来怎样运动要重新判断:</p>
+        <ol>
+          <li>先假设一起运动,用整体法求共同加速度 <i>a</i>;</li>
+          <li>再隔离滑块,求它跟上 <i>a</i> 所需的静摩擦力 <i>f</i>;</li>
+          <li>若 <i>f</i> ≤ μ₁<i>mg</i>,一起运动;否则继续相对滑动。</li>
+        </ol>
+        <div class="eq"><i>a</i><sub>共</sub> = (<i>F</i> − μ₂(<i>M</i>+<i>m</i>)<i>g</i>) / (<i>M</i>+<i>m</i>) &nbsp;与&nbsp; μ₁<i>g</i> 比较(拉木板时)</div>
+      </section>
+      <section>
+        <h3>3. 相对位移与摩擦生热</h3>
+        <p>v–t 图中两条速度线之间的面积等于两物体位移之差,也就是相对位移 Δs。它决定滑块会不会从木板上滑下(Δs 与板长比较),也决定摩擦产生的热量:</p>
+        <div class="eq"><i>Q</i> = <i>f</i> · Δ<i>s</i><sub>相对</sub> = μ₁<i>mg</i> · Δ<i>s</i><sub>相对</sub></div>
+        <p>地面粗糙时,木板与地面之间也会发热,热量等于 μ₂(M+m)g 乘以木板对地的路程。</p>
+      </section>
+      <section>
+        <h3>4. 传送带的几种情形</h3>
+        <p><b>水平传送带</b>:物块先在摩擦力作用下加速(或减速)到与传送带共速,之后不受摩擦力,匀速运动;如果还没共速就到了端点,就一直加速到离开。物块逆着传送带冲上去时,会先减速到 0,再被带回来。</p>
+        <p><b>倾斜传送带</b>:多了重力的下滑分力 <i>mg</i> sin θ。共速后能否保持相对静止,看最大静摩擦力够不够:</p>
+        <div class="eq">μ ≥ tan θ ⇒ 共速后一起匀速 ;&nbsp; μ &lt; tan θ ⇒ 共速后继续以 <i>g</i>(sin θ − μ cos θ) 加速下滑</div>
+        <p>后一种情形下,共速前后摩擦力方向发生了突变,v–t 图在共速点出现折线。</p>
+      </section>
+    </div>
+  </details>
+</div>
+
+<script>
+(() => {
+'use strict';
+const g = 10, D2R = Math.PI / 180;
+const $ = id => document.getElementById(id);
+const S = { mode: 'B', t: 0, playing: true, ts: 0.6, done: false, msg: '' };
+const PB = { M: 2, m: 1, u1: 0.3, u2: 0, v0: 6, L: 6, F: 0, on: 'B' };
+const PC = { th: 0, vb: 4, u: 0.4, L: 8, v0: 0, at: 'L' };
+let st = {}, hist = [], events = [];
+
+/* ---------- 木板滑块 ---------- */
+function resetB() {
+  const start = PB.v0 > 0 ? 0.3 : PB.L / 2;   // 有初速度时从左端滑上;否则放在木板中间
+  st = { xb: start, vb: PB.v0, xB: 0, vB: 0, rel: 0, relPath: 0, boardPath: 0, phase: '', fb: 0, fB: 0, fg: 0, ab: 0, aB: 0, common: null };
+}
+function boardGround(net, vB, N2) { // 返回 [地面摩擦力, 木板是否被静摩擦锁住]
+  const fmax = PB.u2 * N2;
+  if (Math.abs(vB) > 1e-6) return [-fmax * Math.sign(vB), false];
+  if (Math.abs(net) <= fmax + 1e-12) return [-net, true];
+  return [-fmax * Math.sign(net), false];
+}
+function forcesB() {
+  const { M, m, u1 } = PB, Fb = PB.on === 'b' ? PB.F : 0, FB = PB.on === 'B' ? PB.F : 0;
+  const f1max = u1 * m * g, N2 = (M + m) * g;
+  const vr = st.vb - st.vB;
+  let ab, aB, fb, fg, phase;
+  if (Math.abs(vr) > 1e-6) {
+    fb = -f1max * Math.sign(vr);
+    const [fgr] = boardGround(FB - fb, st.vB, N2); fg = fgr;
+    ab = (Fb + fb) / m; aB = (FB - fb + fg) / M;
+    if (Math.abs(st.vB) < 1e-6 && Math.abs(FB - fb) <= PB.u2 * N2 + 1e-12) aB = 0;
+    phase = vr > 0 ? '滑块比木板快,相对木板向右滑' : '滑块比木板慢,相对木板向左滑';
+  } else {
+    let a, fgt;
+    const Fext = Fb + FB;
+    if (Math.abs(st.vB) > 1e-6) { fgt = -PB.u2 * N2 * Math.sign(st.vB); a = (Fext + fgt) / (M + m); }
+    else if (Math.abs(Fext) <= PB.u2 * N2 + 1e-12) { fgt = -Fext; a = 0; }
+    else { fgt = -PB.u2 * N2 * Math.sign(Fext); a = (Fext + fgt) / (M + m); }
+    const need = m * a - Fb;
+    if (Math.abs(need) <= f1max + 1e-9) {
+      fb = need; fg = fgt; ab = aB = a;
+      phase = Math.abs(a) < 1e-9 && Math.abs(st.vb) < 1e-6 ? '都静止' : Math.abs(a) < 1e-9 ? '一起匀速运动' : '相对静止,一起' + (a * (st.vb || 1) > 0 ? '加速' : '减速');
+    } else {
+      fb = f1max * Math.sign(need);
+      const [fgr] = boardGround(FB - fb, st.vB, N2); fg = fgr;
+      ab = (Fb + fb) / m; aB = (FB - fb + fg) / M;
+      if (Math.abs(st.vB) < 1e-6 && Math.abs(FB - fb) <= PB.u2 * N2 + 1e-12) aB = 0;
+      phase = '静摩擦力不够,开始相对滑动';
+    }
+  }
+  Object.assign(st, { ab, aB, fb, fg, phase });
+}
+function stepB(h) {
+  forcesB();
+  const vr0 = st.vb - st.vB, vB0 = st.vB;
+  st.vb += st.ab * h; st.vB += st.aB * h;
+  const vr1 = st.vb - st.vB;
+  if (Math.abs(vr0) > 1e-6 && (Math.sign(vr1) !== Math.sign(vr0) || Math.abs(vr1) <= 1e-6)) { // 共速
+    const f = vr0 / (vr0 - vr1), vc = st.vB - st.aB * h * (1 - f);
+    st.vb = st.vB = vc;
+    if (!st.common) { st.common = { t: S.t + h * f, v: vc }; events.push({ t: S.t + h * f, v: vc, lab: '共速' }); }
+  }
+  if (Math.abs(vB0) > 1e-6 && Math.sign(st.vB) !== Math.sign(vB0) && PB.u2 > 0) { st.vB = 0; if (Math.abs(st.vb - 0) < 1e-3) st.vb = 0; }
+  if (Math.abs(st.vb) < 1e-9 && Math.abs(st.vB) < 1e-9 && PB.F === 0) { st.vb = st.vB = 0; }
+  const dxb = st.vb * h, dxB = st.vB * h;
+  st.xb += dxb; st.xB += dxB; st.relPath += Math.abs(dxb - dxB); st.boardPath += Math.abs(dxB);
+  st.rel = st.xb - st.xB;
+  if (st.rel > PB.L || st.rel < 0) { S.done = true; S.msg = `滑块从木板${st.rel > PB.L ? '右' : '左'}端滑离!共相对木板滑动 ${st.relPath.toFixed(2)} m。`; }
+  else if (Math.abs(st.vb) < 1e-9 && Math.abs(st.vB) < 1e-9 && PB.F === 0 && S.t > 0.05) { S.done = true; S.msg = '两者都已停下。'; }
+  else if (PB.u2 === 0 && PB.F === 0 && st.common && S.t > st.common.t + 2.5) { S.done = true; S.msg = '共速后一起匀速运动(地面光滑),之后不再变化。'; }
+  else if (PB.F > 0 && S.t > 8) { S.done = true; S.msg = '已演示 8 s。'; }
+}
+
+/* ---------- 传送带 ---------- */
+function resetC() {
+  const s0 = PC.at === 'L' ? 0.25 : PC.L - 0.25;
+  st = { s: s0, v: PC.v0, belt: 0, rel: 0, relPath: 0, phase: '', a: 0, f: 0, common: null, segs: 0 };
+}
+function forcesC() {
+  const th = PC.th * D2R, sn = Math.sin(th), cs = Math.cos(th);
+  const vr = st.v - PC.vb, fmax = PC.u * g * cs;
+  let a, f, phase;
+  if (Math.abs(vr) > 1e-6) { f = -fmax * Math.sign(vr); a = -g * sn + f; phase = vr < 0 ? '物块比传送带慢,摩擦力沿 + 方向' : '物块比传送带快,摩擦力沿 − 方向'; }
+  else if (PC.u * cs >= sn - 1e-12) { f = g * sn; a = 0; phase = PC.th > 0 ? '与传送带相对静止,静摩擦力平衡下滑分力' : '与传送带共速,不受摩擦力'; }
+  else { f = fmax; a = -g * sn + f; phase = '最大静摩擦力不够(μ < tanθ),继续加速下滑'; }
+  Object.assign(st, { a, f, phase });
+}
+function stepC(h) {
+  forcesC();
+  const vr0 = st.v - PC.vb;
+  st.v += st.a * h;
+  const vr1 = st.v - PC.vb;
+  if (Math.abs(vr0) > 1e-6 && (Math.sign(vr1) !== Math.sign(vr0) || Math.abs(vr1) <= 1e-6)) {
+    st.v = PC.vb;
+    if (!st.common) { st.common = { t: S.t + h, v: PC.vb }; events.push({ t: S.t + h, v: PC.vb, lab: '共速' }); }
+  }
+  st.s += st.v * h; st.belt += PC.vb * h; st.relPath += Math.abs(st.v - PC.vb) * h;
+  if (st.s > PC.L || st.s < 0) { S.done = true; S.msg = `物块从${st.s > PC.L ? (PC.th > 0 ? '顶端' : '右端') : (PC.th > 0 ? '底端' : '左端')}离开,速度 ${st.v >= 0 ? '+' : '−'}${Math.abs(st.v).toFixed(2)} m/s,用时 ${S.t.toFixed(2)} s。`; }
+  else if (S.t > 20) { S.done = true; S.msg = '已演示 20 s。'; }
+}
+
+/* ---------- 共用 ---------- */
+function reset() {
+  S.t = 0; S.done = false; S.msg = ''; hist = []; events = [];
+  if (S.mode === 'B') resetB(); else resetC();
+  if (S.mode === 'B') forcesB(); else forcesC();
+  record(); syncUI();
+}
+function record() {
+  if (S.mode === 'B') hist.push({ t: S.t, a: st.vb, b: st.vB });
+  else hist.push({ t: S.t, a: st.v, b: PC.vb });
+}
+function advance(dt) {
+  if (S.done) return;
+  const h = 1 / 4000; let n = Math.ceil(dt / h); const hh = dt / n;
+  for (let i = 0; i < n && !S.done; i++) {
+    if (S.mode === 'B') stepB(hh); else stepC(hh);
+    S.t += hh;
+    if (i % 20 === 19 || i === n - 1 || S.done) record();
+  }
+  if (S.done) { S.playing = false; syncUI(); }
+}
+
+/* colors / canvas */
+let C = {};
+const VARS = ['bg','surface','surface-2','ink','muted','line','accent','blk','brd','brd-edge','belt','roller','f1','f2','F','area','grid','tick','ground','pill','scene','f-ui','f-num'];
+function readColors() { const cs = getComputedStyle(document.documentElement); VARS.forEach(v => C[v] = cs.getPropertyValue('--' + v).trim()); }
+const cvs = {}; let dpr = 1;
+function setup(id) { const c = $(id); cvs[id] = { c, g: c.getContext('2d'), w: 0, h: 0 }; new ResizeObserver(() => { const r = c.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); Object.assign(cvs[id], { w: r.width, h: r.height }); c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }).observe(c.parentElement); }
+['cvS', 'cvG'].forEach(setup);
+function begin(id) { const o = cvs[id]; o.g.setTransform(dpr, 0, 0, dpr, 0, 0); o.g.clearRect(0, 0, o.w, o.h); return o; }
+function arrow(gg, x1, y1, x2, y2, col, lw = 2.4) {
+  const L = Math.hypot(x2 - x1, y2 - y1); if (L < 3) return;
+  const a = Math.atan2(y2 - y1, x2 - x1), hs = Math.min(9, L * .5);
+  gg.strokeStyle = col; gg.fillStyle = col; gg.lineWidth = lw;
+  gg.beginPath(); gg.moveTo(x1, y1); gg.lineTo(x2 - Math.cos(a) * hs * .8, y2 - Math.sin(a) * hs * .8); gg.stroke();
+  gg.beginPath(); gg.moveTo(x2, y2); gg.lineTo(x2 - Math.cos(a - .45) * hs, y2 - Math.sin(a - .45) * hs); gg.lineTo(x2 - Math.cos(a + .45) * hs, y2 - Math.sin(a + .45) * hs); gg.closePath(); gg.fill();
+}
+function pill(gg, txt, x, y, col, align = 'center') {
+  const w = gg.measureText(txt).width + 10, h = 19;
+  const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  gg.fillStyle = C.pill; gg.beginPath(); gg.roundRect ? gg.roundRect(x0, y - h / 2, w, h, 4) : gg.rect(x0, y - h / 2, w, h); gg.fill();
+  gg.fillStyle = col; gg.textAlign = 'left'; gg.textBaseline = 'middle'; gg.fillText(txt, x0 + 5, y + .5);
+}
+const fstr = (f) => Math.abs(f).toFixed(1) + ' N';
+
+/* scene: board-block */
+let camB = 0;
+function drawB() {
+  const o = begin('cvS'), gg = o.g, W = o.w, H = o.h, small = W < 600;
+  const viewW = Math.max(PB.L * 1.5, 7);
+  const sc = W / viewW;
+  camB = st.xB + PB.L / 2;   // 镜头锁定木板,地面刻度后退表示木板在动
+  const X = x => W / 2 + (x - camB) * sc;
+  const yG = H * 0.72;
+  gg.fillStyle = C.ground; gg.fillRect(0, yG, W, H - yG);
+  gg.strokeStyle = C.tick; gg.lineWidth = 1; gg.beginPath(); gg.moveTo(0, yG + .5); gg.lineTo(W, yG + .5); gg.stroke();
+  gg.fillStyle = C.muted; gg.font = `${small ? 9.5 : 10.5}px ${C['f-num']}`; gg.textAlign = 'center'; gg.textBaseline = 'top';
+  for (let x = Math.floor((camB - viewW / 2) / 1); x <= camB + viewW / 2 + 1; x++) { gg.beginPath(); gg.moveTo(X(x), yG); gg.lineTo(X(x), yG + 7); gg.stroke(); gg.fillText(x + 'm', X(x), yG + 10); }
+  if (PB.u2 > 0) { gg.fillStyle = C.muted; gg.textAlign = 'left'; gg.fillText(`地面粗糙 μ₂ = ${PB.u2.toFixed(2)}`, 8, H - 16); } else { gg.fillStyle = C.muted; gg.textAlign = 'left'; gg.fillText('地面光滑', 8, H - 16); }
+  // 木板
+  const bh = Math.max(12, 0.22 * sc + 8);
+  const bx0 = X(st.xB), bx1 = X(st.xB + PB.L);
+  gg.fillStyle = C.brd; gg.fillRect(bx0, yG - bh, bx1 - bx0, bh);
+  gg.strokeStyle = C['brd-edge']; gg.lineWidth = 1.5; gg.strokeRect(bx0, yG - bh, bx1 - bx0, bh);
+  gg.fillStyle = '#fff'; gg.font = `600 ${small ? 11 : 12}px ${C['f-ui']}`; gg.textAlign = 'right'; gg.textBaseline = 'middle'; gg.fillText(`木板 M = ${PB.M.toFixed(1)} kg`, bx1 - 8, yG - bh / 2);
+  // 滑块
+  const kw = Math.min(0.6 * sc, 70), kh = kw * 0.8;
+  const kx = X(st.xB + Math.max(0, Math.min(PB.L, st.rel)));
+  const ky = yG - bh;
+  const kcx = S.done && (st.rel > PB.L || st.rel < 0) ? X(st.xb) : kx;
+  gg.fillStyle = C.blk; gg.fillRect(kcx - kw / 2, ky - kh, kw, kh);
+  gg.fillStyle = '#fff'; gg.textAlign = 'center'; gg.font = `600 ${small ? 11 : 12}px ${C['f-ui']}`; gg.fillText(`m`, kcx, ky - kh / 2);
+  // 速度标注
+  gg.font = `${small ? 10.5 : 11.5}px ${C['f-num']}`;
+  pill(gg, `v滑块 = ${st.vb.toFixed(2)} m/s`, kcx, ky - kh - 34, C.blk);
+  pill(gg, `v木板 = ${st.vB.toFixed(2)} m/s`, (bx0 + bx1) / 2, yG + 30, C['brd-edge']);
+  // 力
+  const fs = v => Math.min(80, 10 + Math.abs(v) * 4);
+  gg.font = `600 ${small ? 10.5 : 11.5}px ${C['f-ui']}`;
+  if (Math.abs(st.fb) > 1e-6) {
+    const d = Math.sign(st.fb);
+    arrow(gg, kcx, ky - 6, kcx + d * fs(st.fb), ky - 6, C.f1);
+    gg.fillStyle = C.f1; gg.textAlign = d > 0 ? 'left' : 'right'; gg.textBaseline = 'bottom'; gg.fillText(`f₁ ${fstr(st.fb)}`, kcx + d * (fs(st.fb) + 4), ky - 8);
+    arrow(gg, kcx, ky + 6, kcx - d * fs(st.fb), ky + 6, C.f1);
+    gg.textAlign = d > 0 ? 'right' : 'left'; gg.textBaseline = 'top'; gg.fillText(`f₁′ ${fstr(st.fb)}`, kcx - d * (fs(st.fb) + 4), ky + 8);
+  }
+  if (Math.abs(st.fg) > 1e-6) {
+    const d = Math.sign(st.fg), cx = (bx0 + bx1) / 2 - 60;
+    arrow(gg, cx, yG - 2, cx + d * fs(st.fg), yG - 2, C.f2);
+    gg.fillStyle = C.f2; gg.textAlign = 'center'; gg.textBaseline = 'bottom'; gg.fillText(`地面摩擦 ${fstr(st.fg)}`, cx + d * fs(st.fg) / 2, yG - bh - 2 < ky - kh ? yG - 4 : yG - bh - 4);
+  }
+  if (PB.F > 0) {
+    if (PB.on === 'B') { arrow(gg, bx1, yG - bh / 2, bx1 + fs(PB.F), yG - bh / 2, C.F); gg.fillStyle = C.F; gg.textAlign = 'left'; gg.textBaseline = 'middle'; gg.fillText(`F = ${PB.F.toFixed(1)} N`, bx1 + fs(PB.F) + 4, yG - bh / 2); }
+    else { arrow(gg, kcx + kw / 2, ky - kh / 2, kcx + kw / 2 + fs(PB.F), ky - kh / 2, C.F); gg.fillStyle = C.F; gg.textAlign = 'left'; gg.textBaseline = 'middle'; gg.fillText(`F = ${PB.F.toFixed(1)} N`, kcx + kw / 2 + fs(PB.F) + 4, ky - kh / 2); }
+  }
+  gg.font = `600 ${small ? 11.5 : 13}px ${C['f-ui']}`;
+  if (S.done) pill(gg, S.msg, W / 2, 16, C.accent);
+}
+/* scene: conveyor */
+function drawC() {
+  const o = begin('cvS'), gg = o.g, W = o.w, H = o.h, small = W < 600;
+  const th = PC.th * D2R;
+  const margin = 50, avail = W - 2 * margin;
+  const sc = Math.min(avail / (PC.L * Math.cos(th)), (H * 0.62) / Math.max(PC.L * Math.sin(th), 0.001));
+  const x0 = (W - PC.L * Math.cos(th) * sc) / 2, y0 = H * 0.8 - (H * 0.62 - PC.L * Math.sin(th) * sc) * 0.2;
+  const P = s => [x0 + s * Math.cos(th) * sc, y0 - s * Math.sin(th) * sc];
+  const nx = -Math.sin(th), ny = -Math.cos(th); // 屏幕上的“上法线”
+  const rr = 14;
+  const [ax, ay] = P(0), [bx, by] = P(PC.L);
+  // 支架
+  gg.strokeStyle = C.line; gg.lineWidth = 3;
+  gg.beginPath(); gg.moveTo(ax, ay); gg.lineTo(ax, H - 10); gg.moveTo(bx, by); gg.lineTo(bx, H - 10); gg.stroke();
+  gg.fillStyle = C.ground; gg.fillRect(0, H - 10, W, 10);
+  // 皮带
+  gg.strokeStyle = C.belt; gg.lineWidth = 4;
+  gg.beginPath(); gg.moveTo(ax + nx * rr, ay + ny * rr); gg.lineTo(bx + nx * rr, by + ny * rr); gg.moveTo(ax - nx * rr, ay - ny * rr); gg.lineTo(bx - nx * rr, by - ny * rr); gg.stroke();
+  // 皮带纹路(随带移动)
+  gg.strokeStyle = C.roller; gg.lineWidth = 2;
+  const sp = 0.5, off = ((st.belt % sp) + sp) % sp;
+  for (let s = off; s < PC.L; s += sp) { const [px, py] = P(s); gg.beginPath(); gg.moveTo(px + nx * (rr - 3), py + ny * (rr - 3)); gg.lineTo(px + nx * (rr + 2), py + ny * (rr + 2)); gg.stroke(); }
+  for (let s = PC.L - off; s > 0; s -= sp) { const [px, py] = P(s); gg.beginPath(); gg.moveTo(px - nx * (rr - 3), py - ny * (rr - 3)); gg.lineTo(px - nx * (rr + 2), py - ny * (rr + 2)); gg.stroke(); }
+  // 滚轮
+  [[ax, ay], [bx, by]].forEach(([cx, cy]) => {
+    gg.fillStyle = C.surface; gg.strokeStyle = C.roller; gg.lineWidth = 3; gg.beginPath(); gg.arc(cx, cy, rr - 2, 0, 7); gg.fill(); gg.stroke();
+    const ang = st.belt / (rr / sc);
+    gg.beginPath(); gg.moveTo(cx, cy); gg.lineTo(cx + Math.cos(-ang) * (rr - 4), cy + Math.sin(-ang) * (rr - 4)); gg.stroke();
+  });
+  // 皮带速度
+  gg.font = `600 ${small ? 11 : 12}px ${C['f-ui']}`;
+  if (Math.abs(PC.vb) > 0) { const [mx, my] = P(PC.L / 2), d = Math.sign(PC.vb); const ex = mx + d * 50 * Math.cos(th), ey = my - d * 50 * Math.sin(th); arrow(gg, mx - nx * (rr + 18), my - ny * (rr + 18), ex - nx * (rr + 18), ey - ny * (rr + 18), C.muted, 2); gg.fillStyle = C.muted; gg.textAlign = 'center'; gg.textBaseline = 'top'; gg.fillText(`传送带 ${PC.vb > 0 ? '+' : '−'}${Math.abs(PC.vb).toFixed(1)} m/s`, mx - nx * (rr + 40), my - ny * (rr + 40)); }
+  // 物块
+  const s = Math.max(-0.3, Math.min(PC.L + 0.3, st.s));
+  const [px, py] = P(s);
+  const bw = 36, bh = 26;
+  gg.save(); gg.translate(px + nx * (rr + 2), py + ny * (rr + 2)); gg.rotate(-th);
+  const slipping = Math.abs(st.v - PC.vb) > 1e-4;
+  if (slipping) { gg.fillStyle = C.f1; gg.globalAlpha = .25; gg.fillRect(-bw / 2 - 4, -4, bw + 8, 6); gg.globalAlpha = 1; }
+  gg.fillStyle = C.blk; gg.fillRect(-bw / 2, -bh, bw, bh);
+  // 摩擦力箭头(沿带)
+  if (Math.abs(st.f) > 1e-6) { const d = Math.sign(st.f), L = Math.min(70, 14 + Math.abs(st.f) * 5); arrow(gg, 0, -3, d * L, -3, C.f1, 2.4); gg.fillStyle = C.f1; gg.font = `600 ${small ? 10.5 : 11.5}px ${C['f-ui']}`; gg.textAlign = d > 0 ? 'left' : 'right'; gg.textBaseline = 'top'; gg.fillText(`f ${Math.abs(st.f).toFixed(1)} N${slipping ? '(滑动)' : '(静)'}`, d * (L + 4), 0); }
+  // 速度
+  if (Math.abs(st.v) > 1e-3) { const d = Math.sign(st.v), L = Math.min(80, 12 + Math.abs(st.v) * 10); arrow(gg, 0, -bh - 12, d * L, -bh - 12, C.blk, 2.4); }
+  gg.restore();
+  gg.font = `${small ? 10.5 : 11.5}px ${C['f-num']}`;
+  pill(gg, `v = ${st.v.toFixed(2)} m/s`, px + nx * 70, py + ny * 70, C.blk);
+  if (PC.th > 0) { gg.strokeStyle = C.muted; gg.lineWidth = 1; gg.beginPath(); gg.arc(ax, ay, 40, -th, 0); gg.stroke(); gg.fillStyle = C.muted; gg.textAlign = 'left'; gg.textBaseline = 'bottom'; gg.fillText(`θ = ${PC.th}°`, ax + 44, ay - 2); }
+  gg.font = `600 ${small ? 11.5 : 13}px ${C['f-ui']}`;
+  if (S.done) pill(gg, S.msg, W / 2, 16, C.accent);
+}
+
+/* graph */
+function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw))); const f = raw / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; }
+function fmt(v, s) { const d = Math.max(0, -Math.floor(Math.log10(s) + 1e-9)); return (Math.abs(v) < s / 1e6 ? 0 : v).toFixed(d); }
+function drawGraph() {
+  const o = begin('cvG'), gg = o.g, W = o.w, H = o.h, small = W < 420;
+  const L = small ? 38 : 46, R = 12, T = 12, B = 26, pw = W - L - R, ph = H - T - B;
+  const t1 = Math.max(3, S.t * 1.15), t0 = 0;
+  let vmin = 0, vmax = 1;
+  for (const h of hist) { vmin = Math.min(vmin, h.a, h.b); vmax = Math.max(vmax, h.a, h.b); }
+  if (S.mode === 'B') vmax = Math.max(vmax, PB.v0); else { vmax = Math.max(vmax, PC.vb, PC.v0); vmin = Math.min(vmin, PC.vb, PC.v0); }
+  const pad = (vmax - vmin) * 0.12 || 1; vmax += pad; vmin -= (vmin < 0 ? pad : 0);
+  const X = t => L + (t - t0) / (t1 - t0) * pw, Y = v => T + (vmax - v) / (vmax - vmin) * ph;
+  gg.strokeStyle = C.grid; gg.lineWidth = 1; gg.font = `${small ? 9.5 : 10.5}px ${C['f-num']}`; gg.fillStyle = C.muted;
+  const vs = niceStep((vmax - vmin) / 5); gg.textAlign = 'right'; gg.textBaseline = 'middle';
+  for (let v = Math.ceil(vmin / vs) * vs; v <= vmax; v += vs) { gg.beginPath(); gg.moveTo(L, Y(v)); gg.lineTo(L + pw, Y(v)); gg.stroke(); gg.fillText(fmt(v, vs), L - 4, Y(v)); }
+  const tsS = niceStep(t1 / (small ? 4 : 6)); gg.textAlign = 'center'; gg.textBaseline = 'top';
+  for (let t = 0; t <= t1 + 1e-9; t += tsS) { gg.beginPath(); gg.moveTo(X(t), T); gg.lineTo(X(t), T + ph); gg.stroke(); gg.fillText(fmt(t, tsS), X(t), T + ph + 5); }
+  gg.strokeStyle = C.tick; gg.beginPath(); gg.moveTo(L, Y(0)); gg.lineTo(L + pw, Y(0)); gg.stroke();
+  gg.fillStyle = C.muted; gg.textAlign = 'left'; gg.textBaseline = 'top'; gg.fillText('v / (m·s⁻¹)', L + 4, T + 2);
+  gg.textAlign = 'right'; gg.textBaseline = 'bottom'; gg.fillText('t / s', L + pw - 3, T + ph - 3);
+  // 面积
+  if (hist.length > 1) {
+    gg.fillStyle = C.area; gg.beginPath();
+    hist.forEach((h, i) => i ? gg.lineTo(X(h.t), Y(h.a)) : gg.moveTo(X(h.t), Y(h.a)));
+    for (let i = hist.length - 1; i >= 0; i--) gg.lineTo(X(hist[i].t), Y(hist[i].b));
+    gg.closePath(); gg.fill();
+  }
+  const line = (k, col, dash) => { gg.strokeStyle = col; gg.lineWidth = 2.4; gg.setLineDash(dash || []); gg.beginPath(); hist.forEach((h, i) => i ? gg.lineTo(X(h.t), Y(h[k])) : gg.moveTo(X(h.t), Y(h[k]))); gg.stroke(); gg.setLineDash([]); };
+  line('b', S.mode === 'B' ? C['brd-edge'] : C.muted, S.mode === 'C' ? [6, 4] : null);
+  line('a', C.blk);
+  events.forEach(e => {
+    gg.fillStyle = C.accent; gg.beginPath(); gg.arc(X(e.t), Y(e.v), 5, 0, 7); gg.fill();
+    gg.strokeStyle = C.accent; gg.setLineDash([3, 4]); gg.lineWidth = 1; gg.beginPath(); gg.moveTo(X(e.t), Y(e.v)); gg.lineTo(X(e.t), T + ph); gg.stroke(); gg.setLineDash([]);
+    gg.font = `600 ${small ? 10.5 : 11.5}px ${C['f-ui']}`; pill(gg, `${e.lab} t = ${e.t.toFixed(2)} s,v = ${e.v.toFixed(2)} m/s`, X(e.t) + 8, Y(e.v) - 16, C.accent, 'left');
+  });
+}
+
+/* readout & stage */
+let lastR = 0;
+function readout(force) {
+  const now = performance.now(); if (!force && now - lastR < 100) return; lastR = now;
+  let cells, text;
+  if (S.mode === 'B') {
+    const Q1 = PB.u1 * PB.m * g * st.relPath, Q2 = PB.u2 * (PB.M + PB.m) * g * st.boardPath;
+    cells = [
+      ['滑块加速度', `${st.ab >= 0 ? '+' : '−'}${Math.abs(st.ab).toFixed(2)} m/s²`, `f₁ = ${Math.abs(st.fb).toFixed(2)} N`],
+      ['木板加速度', `${st.aB >= 0 ? '+' : '−'}${Math.abs(st.aB).toFixed(2)} m/s²`, `地面摩擦 ${Math.abs(st.fg).toFixed(2)} N`],
+      ['相对位移 Δs', `${st.relPath.toFixed(2)} m`, `板长 ${PB.L.toFixed(1)} m,滑块距左端 ${Math.max(0, st.rel).toFixed(2)} m`],
+      ['摩擦生热', `${(Q1 + Q2).toFixed(2)} J`, `板块间 ${Q1.toFixed(2)} J · 地面 ${Q2.toFixed(2)} J`],
+      ['时间 t', `${S.t.toFixed(2)} s`, st.common ? `共速于 ${st.common.t.toFixed(2)} s` : '尚未共速'],
+      ['总动量', `${(PB.m * st.vb + PB.M * st.vB).toFixed(2)} kg·m/s`, PB.u2 === 0 && PB.F === 0 ? '地面光滑、无拉力:守恒' : '有外力:不守恒']
+    ];
+    text = st.phase;
+  } else {
+    const Q = PC.u * g * Math.cos(PC.th * D2R) * st.relPath;
+    cells = [
+      ['物块加速度', `${st.a >= 0 ? '+' : '−'}${Math.abs(st.a).toFixed(2)} m/s²`, `摩擦力 ${Math.abs(st.f).toFixed(2)} N`],
+      ['位置', `${st.s.toFixed(2)} m`, `传送带长 ${PC.L.toFixed(1)} m`],
+      ['相对路程', `${st.relPath.toFixed(2)} m`, '物块相对传送带滑过的距离'],
+      ['摩擦生热 Q', `${Q.toFixed(2)} J`, 'Q = μmg cosθ · 相对路程'],
+      ['时间 t', `${S.t.toFixed(2)} s`, st.common ? `共速于 ${st.common.t.toFixed(2)} s` : '尚未共速'],
+      ['μ 与 tanθ', `${PC.u.toFixed(2)} ${PC.u >= Math.tan(PC.th * D2R) ? '≥' : '<'} ${Math.tan(PC.th * D2R).toFixed(2)}`, PC.u >= Math.tan(PC.th * D2R) ? '共速后能相对静止' : '共速后会继续下滑']
+    ];
+    text = st.phase;
+  }
+  $('readout').innerHTML = cells.map(([k, v, s]) => `<div class="cell"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('stage').innerHTML = `<p><span class="phase">${S.done ? '结束' : '进行中'}</span></p><p>${S.done ? S.msg : text}</p>`;
+  $('phT').textContent = `t = ${S.t.toFixed(2)} s`;
+}
+
+/* controls */
+const fB = { bM: ['M', v => v.toFixed(1) + ' kg'], bm: ['m', v => v.toFixed(1) + ' kg'], bu1: ['u1', v => v.toFixed(2)], bu2: ['u2', v => v.toFixed(2)], bv0: ['v0', v => v.toFixed(1) + ' m/s'], bL: ['L', v => v.toFixed(1) + ' m'], bF: ['F', v => v.toFixed(1) + ' N'] };
+const fC = { cth: ['th', v => v + '°'], cvb: ['vb', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + ' m/s'], cu: ['u', v => v.toFixed(2)], cL: ['L', v => v.toFixed(1) + ' m'], cv0: ['v0', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + ' m/s'] };
+function syncUI() {
+  Object.entries(fB).forEach(([id, [k, f]]) => { $(id).value = PB[k]; $('o_' + id).textContent = f(PB[k]); });
+  Object.entries(fC).forEach(([id, [k, f]]) => { $(id).value = PC[k]; $('o_' + id).textContent = f(PC[k]); });
+  $('fOnB').setAttribute('aria-pressed', PB.on === 'B'); $('fOnb').setAttribute('aria-pressed', PB.on === 'b');
+  $('atL').setAttribute('aria-pressed', PC.at === 'L'); $('atR').setAttribute('aria-pressed', PC.at === 'R');
+  $('ts').value = S.ts; $('o_ts').textContent = S.ts.toFixed(2) + '×';
+  $('bPlay').textContent = S.playing ? '暂停' : (S.done ? '已结束' : '播放');
+  const B = S.mode === 'B';
+  $('tabB').setAttribute('aria-selected', B); $('tabC').setAttribute('aria-selected', !B);
+  $('preB').hidden = !B; $('preC').hidden = B; $('ctlB').hidden = !B; $('ctlC').hidden = B;
+  $('sceneTitle').textContent = B ? '木板滑块' : '传送带';
+  $('sceneSub').textContent = B ? '红箭头:板块间摩擦力(作用力与反作用力) · 橙:地面摩擦 · 绿:拉力' : '红箭头:物块受到的摩擦力 · 红色光带:正在相对滑动';
+  $('gLegend').innerHTML = B
+    ? '<span><i style="border-color:var(--blk)"></i>滑块</span><span><i style="border-color:var(--brd-edge)"></i>木板</span><span><i class="box"></i>相对位移</span>'
+    : '<span><i style="border-color:var(--blk)"></i>物块</span><span><i class="d" style="border-color:var(--muted)"></i>传送带</span><span><i class="box"></i>相对路程</span>';
+  readout(true);
+}
+const clearPreset = () => document.querySelectorAll('.preset').forEach(b => b.setAttribute('aria-pressed', 'false'));
+Object.entries(fB).forEach(([id, [k]]) => $(id).addEventListener('input', e => { PB[k] = +e.target.value; clearPreset(); S.playing = true; reset(); }));
+Object.entries(fC).forEach(([id, [k]]) => $(id).addEventListener('input', e => { PC[k] = +e.target.value; clearPreset(); S.playing = true; reset(); }));
+$('fOnB').addEventListener('click', () => { PB.on = 'B'; S.playing = true; reset(); });
+$('fOnb').addEventListener('click', () => { PB.on = 'b'; S.playing = true; reset(); });
+$('atL').addEventListener('click', () => { PC.at = 'L'; S.playing = true; reset(); });
+$('atR').addEventListener('click', () => { PC.at = 'R'; S.playing = true; reset(); });
+$('ts').addEventListener('input', e => { S.ts = +e.target.value; syncUI(); });
+$('bPlay').addEventListener('click', () => { if (S.done) return; S.playing = !S.playing; syncUI(); });
+$('bReset').addEventListener('click', () => { S.playing = true; reset(); });
+$('tabB').addEventListener('click', () => { S.mode = 'B'; S.playing = true; reset(); });
+$('tabC').addEventListener('click', () => { S.mode = 'C'; S.playing = true; reset(); });
+const PRE = {
+  b1: { M: 2, m: 1, u1: 0.3, u2: 0, v0: 6, L: 8, F: 0, on: 'B' },
+  b2: { M: 2, m: 1, u1: 0.4, u2: 0.1, v0: 6, L: 8, F: 0, on: 'B' },
+  b3: { M: 2, m: 1, u1: 0.2, u2: 0.1, v0: 0, L: 6, F: 6, on: 'B' },
+  b4: { M: 2, m: 1, u1: 0.2, u2: 0.1, v0: 0, L: 6, F: 12, on: 'B' },
+  b5: { M: 2, m: 1, u1: 0.3, u2: 0, v0: 6, L: 3, F: 0, on: 'B' },
+  c1: { th: 0, vb: 4, u: 0.4, L: 8, v0: 0, at: 'L' },
+  c2: { th: 0, vb: 2, u: 0.4, L: 8, v0: -4, at: 'R' },
+  c3: { th: 30, vb: 2, u: 0.8, L: 8, v0: 0, at: 'L' },
+  c4: { th: 30, vb: -4, u: 0.4, L: 12, v0: 0, at: 'R' },
+  c5: { th: 30, vb: -4, u: 0.8, L: 12, v0: 0, at: 'R' }
+};
+document.querySelectorAll('.preset').forEach(b => b.addEventListener('click', () => {
+  const p = PRE[b.dataset.p]; Object.assign(b.dataset.p[0] === 'b' ? PB : PC, p);
+  clearPreset(); b.setAttribute('aria-pressed', 'true'); S.playing = true; reset();
+}));
+document.addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|BUTTON|SUMMARY/.test(document.activeElement.tagName)) { e.preventDefault(); if (!S.done) { S.playing = !S.playing; syncUI(); } } });
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
+  if (S.playing) advance(dt * S.ts);
+  if (cvs.cvS.w) (S.mode === 'B' ? drawB : drawC)();
+  if (cvs.cvG.w) drawGraph();
+  readout();
+  requestAnimationFrame(frame);
+}
+const themeRefresh = () => readColors();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeRefresh);
+new MutationObserver(themeRefresh).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+readColors();
+document.querySelector('[data-p=b1]').setAttribute('aria-pressed', 'true');
+Object.assign(PB, PRE.b1); reset();
+requestAnimationFrame(frame);
+window.sim = { PB, PC, S, get st() { return st; }, get events() { return events; }, advance, reset };
+})();
+</script>
+
+</body>
+</html>
